@@ -12,13 +12,20 @@ export const DEFAULT_GEMINI_MODEL = 'gemini-3.5-flash-lite';
 
 /**
  * Embedding model for unanswered-question logs.
- * Stays on the existing id so new vectors match stored vector(768) rows
- * (knowledge_base_articles, unanswered_questions). A newer embedding model
- * uses a different space. Override with GEMINI_EMBEDDING_MODEL only together
- * with a re-embed. Optional GEMINI_EMBEDDING_DIMENSIONS (128-3072) is sent
- * only when set.
+ * text-embedding-004 is shut down. gemini-embedding-2 replaces it and
+ * returns 3072 dimensions unless outputDimensionality is set, so every
+ * embed request sends 768 to fit the existing vector(768) columns
+ * (knowledge_base_articles, unanswered_questions). No schema change.
+ * Vectors from the shut-down model are a different space and need a
+ * re-embed before similarity search against new rows.
+ * Override the model with GEMINI_EMBEDDING_MODEL only together with a
+ * re-embed. GEMINI_EMBEDDING_DIMENSIONS (integer 128-3072) overrides the
+ * sent size when valid; an unset or invalid value still sends 768.
  */
-export const DEFAULT_GEMINI_EMBEDDING_MODEL = 'text-embedding-004';
+export const DEFAULT_GEMINI_EMBEDDING_MODEL = 'gemini-embedding-2';
+
+/** Width of the Supabase vector(768) columns. Embed calls must not omit this. */
+export const DEFAULT_GEMINI_EMBEDDING_DIMENSIONS = 768;
 
 /**
  * Flash-Lite defaults to minimal thinking, which can stop tool use early.
@@ -66,15 +73,14 @@ export function buildGenerateContentRequest({ contents, systemInstruction, tools
 }
 
 export function buildEmbedContentRequest(contents) {
-  const request = {
+  // Always send a dimensionality. gemini-embedding-2 defaults to 3072, which
+  // does not fit the vector(768) columns. A valid env override wins; otherwise 768.
+  const outputDimensionality = getGeminiEmbeddingDimensions() ?? DEFAULT_GEMINI_EMBEDDING_DIMENSIONS;
+  return {
     model: getGeminiEmbeddingModel(),
     contents,
+    config: { outputDimensionality },
   };
-  const outputDimensionality = getGeminiEmbeddingDimensions();
-  if (outputDimensionality != null) {
-    request.config = { outputDimensionality };
-  }
-  return request;
 }
 
 /** First function call the helpdesk acts on. Shape: { name, args, id? }. */
