@@ -5,6 +5,7 @@ import { describe, it, afterEach } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { GoogleGenAI, ThinkingLevel } from '@google/genai';
 import {
+  DEFAULT_GEMINI_EMBEDDING_DIMENSIONS,
   DEFAULT_GEMINI_EMBEDDING_MODEL,
   DEFAULT_GEMINI_MODEL,
   DEFAULT_GEMINI_THINKING_LEVEL,
@@ -45,7 +46,8 @@ describe('Gemini model config', () => {
     delete process.env.GEMINI_THINKING_LEVEL;
 
     assert.equal(DEFAULT_GEMINI_MODEL, 'gemini-3.5-flash-lite');
-    assert.equal(DEFAULT_GEMINI_EMBEDDING_MODEL, 'text-embedding-004');
+    assert.equal(DEFAULT_GEMINI_EMBEDDING_MODEL, 'gemini-embedding-2');
+    assert.equal(DEFAULT_GEMINI_EMBEDDING_DIMENSIONS, 768);
     assert.equal(DEFAULT_GEMINI_THINKING_LEVEL, ThinkingLevel.MEDIUM);
     assert.equal(getGeminiModel(), DEFAULT_GEMINI_MODEL);
     assert.equal(getGeminiEmbeddingModel(), DEFAULT_GEMINI_EMBEDDING_MODEL);
@@ -107,23 +109,40 @@ describe('generateContent request shape', () => {
 });
 
 describe('embedContent request shape', () => {
-  it('keeps the stored embedding model and omits output dimensionality', () => {
+  it('defaults to gemini-embedding-2 and sends outputDimensionality 768 when dimensions are unset', () => {
     delete process.env.GEMINI_EMBEDDING_MODEL;
     delete process.env.GEMINI_EMBEDDING_DIMENSIONS;
 
     const request = buildEmbedContentRequest('I cannot log in');
-    assert.equal(request.model, 'text-embedding-004');
+    assert.equal(request.model, 'gemini-embedding-2');
     assert.equal(request.contents, 'I cannot log in');
-    assert.equal(request.config, undefined);
+    assert.deepEqual(request.config, { outputDimensionality: 768 });
   });
 
-  it('sends output dimensionality only when the re-embed override is set', () => {
-    process.env.GEMINI_EMBEDDING_MODEL = 'gemini-embedding-2';
-    process.env.GEMINI_EMBEDDING_DIMENSIONS = '768';
+  it('sends a valid GEMINI_EMBEDDING_DIMENSIONS override', () => {
+    process.env.GEMINI_EMBEDDING_MODEL = 'gemini-embedding-custom';
+    process.env.GEMINI_EMBEDDING_DIMENSIONS = '1536';
 
     const request = buildEmbedContentRequest('I cannot log in');
-    assert.equal(request.model, 'gemini-embedding-2');
-    assert.deepEqual(request.config, { outputDimensionality: 768 });
+    assert.equal(request.model, 'gemini-embedding-custom');
+    assert.deepEqual(request.config, { outputDimensionality: 1536 });
+  });
+
+  it('still sends 768 when GEMINI_EMBEDDING_DIMENSIONS is blank or invalid', () => {
+    delete process.env.GEMINI_EMBEDDING_MODEL;
+    process.env.GEMINI_EMBEDDING_DIMENSIONS = '   ';
+
+    const blank = buildEmbedContentRequest('I cannot log in');
+    assert.equal(blank.model, 'gemini-embedding-2');
+    assert.deepEqual(blank.config, { outputDimensionality: 768 });
+
+    process.env.GEMINI_EMBEDDING_DIMENSIONS = '64';
+    const tooSmall = buildEmbedContentRequest('I cannot log in');
+    assert.deepEqual(tooSmall.config, { outputDimensionality: 768 });
+
+    process.env.GEMINI_EMBEDDING_DIMENSIONS = '3073';
+    const tooLarge = buildEmbedContentRequest('I cannot log in');
+    assert.deepEqual(tooLarge.config, { outputDimensionality: 768 });
   });
 });
 
@@ -330,9 +349,9 @@ describe('SDK request and response shapes', () => {
     });
     assert.equal(calls[1].body.tools, undefined);
 
-    assert.match(calls[2].url, /models\/text-embedding-004:batchEmbedContents$/);
-    assert.equal(calls[2].body.requests[0].outputDimensionality, undefined);
-    assert.equal(calls[2].body.requests[0].model, 'models/text-embedding-004');
+    assert.match(calls[2].url, /models\/gemini-embedding-2:batchEmbedContents$/);
+    assert.equal(calls[2].body.requests[0].outputDimensionality, 768);
+    assert.equal(calls[2].body.requests[0].model, 'models/gemini-embedding-2');
     assert.equal(calls[2].body.requests[0].taskType, undefined);
   });
 });
